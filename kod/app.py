@@ -27,7 +27,7 @@ RESULTS = HERE.parent / "sonuclar"
 
 SR, W, HOP = 16000, 24000, 8000            # 1,5 sn pencere, 0,5 sn adım
 NAMES = {"ibrahim": "İbrahim", "enes": "Enes", "baris": "Barış", "kanican": "Kani Can", "sessizlik": "Konuşma yok"}
-PALETTE = ["#2563eb", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#db2777", "#ca8a04", "#4f46e5"]
+PALETTE = ["#3778ed", "#119b80", "#e97a27", "#9850db", "#0891b2", "#db2777", "#ca8a04", "#4f46e5"]
 GRAY, RED = "#9ca3af", "#dc2626"
 UNKNOWN, SILENT = "Tanınmayan kişi", "Konuşma yok"
 
@@ -164,43 +164,133 @@ def analyze_clip(x, thr):
 
 
 # ---------------------------------------------------------------- görseller
+def icon(name):
+    paths = {
+        "voice": "M2 10v4m4-8v12M10 3v18m4-14v10m4-13v16m4-10v4",
+        "mic": "M9 5a3 3 0 1 1 6 0v7a3 3 0 1 1-6 0ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3",
+        "result": "M4 19v-7m5 7V5m5 14V9m5 10V3",
+        "time": "M2 12h4l3-8 5 16 3-8h5",
+        "lock": "M7 10V7a5 5 0 1 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 15v2",
+        "person": "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2",
+    }
+    return (f'<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" '
+            f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+            f'<path d="{paths[name]}"/></svg>')
+
+
+def banner():
+    # Dekoratif dalga, mikrofondan veri almaz.
+    curves = "".join(
+        f'<path d="M0 118 C125 {185-i*2} 145 {5+i*4} 254 {95+i} '
+        f'S400 {-92+i*7} 505 {85+i*2} S650 {154-i*4} 755 {22+i*3}"/>'
+        for i in range(46)
+    )
+    sparks = "".join(
+        f'<circle class="spark" r="{1.5 + i % 3 * .55}" style="animation-delay:-{i * 1.7}s"/>'
+        for i in range(6)
+    )
+    return f"""
+    <div class="hero">
+      <svg class="waves" aria-hidden="true" viewBox="0 0 710 220" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="silk">
+            <stop stop-color="#88ecff" stop-opacity="0"/>
+            <stop offset=".32" stop-color="#89eaff"/>
+            <stop offset=".58" stop-color="#f3f6ff"/>
+            <stop offset=".8" stop-color="#ffc6ff"/>
+            <stop offset="1" stop-color="#b9caff"/>
+          </linearGradient>
+        </defs>
+        <g stroke="url(#silk)" stroke-width=".9">{curves}</g>
+        <g class="undertone"><g stroke="#b3eaff" stroke-width=".65" opacity=".48" transform="translate(40 213) scale(1 -1)">{curves}</g></g>
+        <g fill="white">{sparks}</g>
+      </svg>
+      <div class="course">{icon("voice")} CENG418 <b>·</b> Derin Öğrenme</div>
+      <h1>Kim Konuşuyor?</h1>
+      <p>Mikrofona 5–10 saniye konuşun veya bir ses dosyası yükleyin.</p>
+      <div class="profiles" aria-label="Ses profilleri">Ses profilleri {profile_names()}</div>
+    </div>
+    <div class="privacy">{icon("lock")} Kayıtlarınız saklanmaz</div>"""
+
+
+def profile_names():
+    return "".join(
+        f'<span><i style="background:{P.color(c)}"></i>{P.display(c)}</span>'
+        for c in P.classes if c != "sessizlik"
+    )
+
+
+def heading(symbol, title, note=""):
+    return f'<h2 class="section-title">{icon(symbol)}{title}<small>{note}</small></h2>'
+
+
+def live_heading():
+    # Kayıt göstergesi dekoratiftir, ses seviyesi ölçmez.
+    bars = "".join(f'<i style="--beat:{v}ms"></i>' for v in (620, 380, 490, 320, 540, 370, 610))
+    return heading("result", "Canlı analiz", f'<span class="pulse-bars" aria-hidden="true">{bars}</span>')
+
+
 def card(label, sub=""):
-    color = P.color(label)
-    return (f"<div style='border-left:10px solid {color};background:{color}14;border-radius:14px;"
-            f"padding:22px 26px;margin:4px 0'>"
-            f"<div style='font-size:15px;color:var(--body-text-color-subdued);margin-bottom:4px'>Konuşan kişi</div>"
-            f"<div style='font-size:42px;font-weight:800;color:{color};line-height:1.1'>{label}</div>"
-            f"<div style='font-size:15px;color:var(--body-text-color);opacity:.8;margin-top:8px'>{sub}</div></div>")
+    idle = label == "—"
+    listening = label == "…"
+    color = "#6658da" if idle or listening else P.color(label)
+    title = "Ses bekleniyor" if idle else "Dinleniyor" if listening else label
+    symbol = icon("voice" if listening else "person")
+    if listening:
+        sub = "Konuşmaya devam edin."
+    state = "waiting" if idle else "listening" if listening else "quiet" if label == SILENT else "result"
+    return (f'<div class="identity {state}" style="--speaker:{color}">'
+            f'<div class="avatar">{symbol}</div><div><strong>{title}</strong>'
+            f'<p>{sub}</p></div></div>')
+
 
 
 def timeline_fig(starts, labels):
-    fig, ax = plt.subplots(figsize=(9, 2.2), dpi=110)
-    t = (starts + W // 2) / SR
-    for i, lab in enumerate(labels):
-        ax.barh(0, HOP / SR, left=t[i] - HOP / SR / 2, height=0.7, color=P.color(lab), edgecolor="none")
-    ax.set_yticks([]); ax.set_xlabel("Zaman (sn)")
-    ax.set_xlim(0, t[-1] + HOP / SR / 2 if len(t) else 1.5)
-    for s in ["top", "right", "left"]:
-        ax.spines[s].set_visible(False)
+    """Her konuşmacı için ayrı satır, her pencere için aynı zaman aralığı."""
     seen = list(dict.fromkeys(labels))
-    ax.legend([plt.Rectangle((0, 0), 1, 1, color=P.color(l)) for l in seen], seen, ncol=len(seen),
-              loc="lower right", bbox_to_anchor=(1, 1.04), frameon=False, fontsize=9)
-    fig.subplots_adjust(left=0.02, right=0.99, top=0.62, bottom=0.3)
+    fig, ax = plt.subplots(figsize=(9, 1.1 + .46 * len(seen)), dpi=120)
+    t = (starts + W // 2) / SR
+    step = HOP / SR
+    end = t[-1] + step / 2 if len(t) else 1.5
+    for row, lab in enumerate(seen):
+        ax.barh(row, end, height=.6, color="#f2f3fa", zorder=0)
+        spans = [(center - step / 2, step) for center, name in zip(t, labels) if name == lab]
+        ax.broken_barh(spans, (row - .3, .6), facecolors=P.color(lab), edgecolors="none")
+    ax.set_yticks(range(len(seen)), seen, fontweight="semibold")
+    ax.set_ylim(len(seen) - .5, -.5)
+    ax.set_xlim(0, end)
+    ax.grid(axis="x", color="#b8bdd6", alpha=.35, linestyle=":")
+    ax.set_xlabel("Zaman (sn)", color="#626886")
+    ax.tick_params(colors="#626886", length=0, pad=6)
+    ax.spines[:].set_visible(False)
+    fig.subplots_adjust(left=.18, right=.97, top=.96, bottom=.62 / fig.get_figheight())
     plt.close(fig)
     return fig
 
 
 def history_strip(hist):
-    cells = "".join(f"<div title='{l}' style='flex:1;height:26px;background:{P.color(l)}'></div>" for l in hist)
-    legend = "".join(f"<span style='margin-right:14px'><span style='display:inline-block;width:11px;height:11px;"
-                     f"border-radius:3px;background:{P.color(l)};margin-right:5px'></span>{l}</span>"
-                     for l in dict.fromkeys(hist))
-    return (f"<div style='font-size:13px;color:var(--body-text-color-subdued);margin-bottom:6px'>Son {len(hist) * 0.5:.0f} saniye</div>"
-            f"<div style='display:flex;gap:1px;border-radius:8px;overflow:hidden'>{cells}</div>"
-            f"<div style='font-size:13px;margin-top:8px;color:var(--body-text-color)'>{legend}</div>")
+    # Sabit zaman ölçeği: en yeni yarım saniye her zaman sağda.
+    cells = '<i></i>' * (60 - len(hist))
+    cells += "".join(
+        f'<i title="{name}" style="--tone:{P.color(name)}"></i>' for name in hist
+    )
+    legend = "".join(
+        f'<span style="--tone:{P.color(name)}">{name} <b>{hist.count(name) * HOP / SR:g} sn</b></span>'
+        for name in dict.fromkeys(hist)
+    )
+    return (f'<div class="trace">{cells}</div>'
+            '<div class="ticks"><span>−30 sn</span><span>−20 sn</span><span>−10 sn</span><span>Son</span></div>'
+            f'<div class="trace-key">{legend}</div>')
 
 
 SIM_LABEL = "Ses profiline benzerlik"
+
+
+def score_panel():
+    scores = gr.Label(label=SIM_LABEL, num_top_classes=5, elem_classes="scores")
+    gr.HTML(f'<div class="empty-scores" aria-hidden="true">{profile_names()}</div>', elem_classes="score-guide")
+    return scores
+
 
 # ---------------------------------------------------------------- 1) kaydet ve tanı
 def identify(audio, thr):
@@ -250,8 +340,8 @@ def live(chunk, state, thr):
         st["sims"] = (st["sims"] + [P.similarity(embed([normalize(st["buf"][-W:])]))[0]])[-SMOOTH:]
         sim = np.mean(st["sims"], axis=0)
         lab, d = decide(sim, thr), sim_dict(sim)
-        k = int(sim.argmax())
-        sub = f"En yakın ses profili: {P.display(P.classes[k])} · benzerlik {sim[k]:.2f}"
+        sub = ("Benzerlik tanıma eşiğinin altında." if lab == UNKNOWN else
+               "Sessizlik" if lab == SILENT else "Ses profiliyle eşleşti.")
     st["hist"] = (st["hist"] + [lab])[-60:]
     return card(lab, sub), gr.Label(value=d, label=SIM_LABEL), history_strip(st["hist"]), st
 
@@ -261,11 +351,7 @@ def live_reset():
 
 
 # ---------------------------------------------------------------- arayüz
-CSS = """
-.gradio-container {max-width: 1100px !important; margin: auto}
-#title h1 {margin-bottom: 0}
-footer {display: none !important}
-"""
+CSS = (HERE / "arayuz.css").read_text(encoding="utf-8")
 THR_INFO = "En yakın ses profiline benzerlik bunun altındaysa “Tanınmayan kişi” denir."
 
 # Tarayıcılar mikrofon sesine varsayılan olarak gürültü bastırma, yankı engelleme ve otomatik kazanç uygular.
@@ -291,39 +377,53 @@ HEAD = """
 """
 
 with gr.Blocks(title="Kim Konuşuyor?") as demo:
-    gr.Markdown("# 🎙️ Kim Konuşuyor?\nKonuşmacı tanıma demosu · CENG418 Derin Öğrenme", elem_id="title")
-    gr.Markdown(
-        "Model 4 kişinin sesini tanıyor: **İbrahim, Enes, Barış, Kani Can**. Mikrofona 5–10 saniye konuşun "
-        "ya da bir ses dosyası yükleyin. Bu 4 kişiden biri değilseniz **“Tanınmayan kişi”** görmeniz gerekir. "
-        "Kayıtlarınız saklanmaz. En iyi sonuç için sessiz bir ortamda, normal sesinizle konuşun.")
+    gr.HTML(banner(), elem_id="intro")
+    with gr.Tabs(elem_id="modes"):
+        with gr.Tab("Kaydet ve Tanı"):
+            with gr.Row(elem_classes="workspace"):
+                with gr.Column(scale=1):
+                    gr.HTML(heading("mic", "Ses girişi"))
+                    mic = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Konuşun ya da ses dosyası yükleyin",
+                                   elem_id="clip-input", elem_classes="recorder")
+                    thr1 = gr.Slider(0.0, 0.8, P.threshold, step=0.01, label="Tanınmayan kişi eşiği", info=THR_INFO,
+                                     elem_classes="threshold")
+                    btn = gr.Button("Kim konuşuyor?", variant="primary", size="lg", elem_id="identify")
+                with gr.Column(scale=1):
+                    gr.HTML(heading("result", "Analiz sonucu"))
+                    out_card = gr.HTML(card("—", "Kayıt bitince veya yüklediğiniz sesi analiz edince sonuç burada görünür."))
+                    out_label = score_panel()
+            with gr.Column():
+                gr.HTML(heading("time", "Zaman çizelgesi", "0,5 sn aralıklarla"))
+                out_plot = gr.Plot(label="Zaman çizelgesi (her 0,5 sn)", show_label=False, elem_id="timeline")
+            btn.click(identify, [mic, thr1], [out_card, out_label, out_plot])
+            mic.stop_recording(identify, [mic, thr1], [out_card, out_label, out_plot])
 
-    with gr.Tab("Kaydet ve Tanı"):
-        with gr.Row():
-            with gr.Column(scale=5):
-                mic = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Konuşun ya da ses dosyası yükleyin")
-                thr1 = gr.Slider(0.0, 0.8, P.threshold, step=0.01, label="Tanınmayan kişi eşiği", info=THR_INFO)
-                btn = gr.Button("Kim konuşuyor?", variant="primary", size="lg")
-            with gr.Column(scale=6):
-                out_card = gr.HTML(card("—", "Kaydı yapıp butona basın."))
-                out_label = gr.Label(label=SIM_LABEL, num_top_classes=5)
-        out_plot = gr.Plot(label="Zaman çizelgesi (her 0,5 sn)")
-        btn.click(identify, [mic, thr1], [out_card, out_label, out_plot])
-        mic.stop_recording(identify, [mic, thr1], [out_card, out_label, out_plot])
+        with gr.Tab("Canlı"):
+            with gr.Row(elem_classes="workspace"):
+                with gr.Column(scale=1):
+                    gr.HTML(heading("mic", "Canlı mikrofon"))
+                    live_mic = gr.Audio(sources=["microphone"], type="numpy", streaming=True, label="Canlı mikrofon",
+                                        elem_id="live-input", elem_classes="recorder")
+                    thr2 = gr.Slider(0.0, 0.8, P.threshold, step=0.01, label="Tanınmayan kişi eşiği", info=THR_INFO,
+                                     elem_classes="threshold")
+                    gr.Markdown("Mikrofonu başlatın ve konuşun. Tahmin son birkaç saniyelik sese göre her 0,5 saniyede güncellenir.",
+                                elem_classes="hint")
+                with gr.Column(scale=1):
+                    gr.HTML(live_heading())
+                    live_card = gr.HTML(card("—", "Canlı tahmin için mikrofonu başlatın."), elem_id="live-card")
+                    live_label = gr.Label(label=SIM_LABEL, num_top_classes=5, elem_id="closest", elem_classes="scores")
+            with gr.Column():
+                gr.HTML(heading("time", "Konuşma geçmişi", "Son 30 saniyeye kadar"))
+                live_hist = gr.HTML("", elem_id="history")
+            live_state = gr.State(None)
+            live_mic.stream(live, [live_mic, live_state, thr2], [live_card, live_label, live_hist, live_state],
+                            stream_every=0.5, time_limit=600, show_progress="hidden")
+            live_mic.start_recording(live_reset, None, [live_state, live_card, live_label, live_hist],
+                                     show_progress="hidden")
 
-    with gr.Tab("Canlı"):
-        gr.Markdown("Mikrofonu başlatın ve konuşun; tahmin her 0,5 saniyede, son birkaç saniyelik sese göre güncellenir.")
-        with gr.Row():
-            with gr.Column(scale=5):
-                live_mic = gr.Audio(sources=["microphone"], type="numpy", streaming=True, label="Canlı mikrofon")
-                thr2 = gr.Slider(0.0, 0.8, P.threshold, step=0.01, label="Tanınmayan kişi eşiği", info=THR_INFO)
-            with gr.Column(scale=6):
-                live_card = gr.HTML(card("—", "Kaydı başlatın"))
-                live_label = gr.Label(label=SIM_LABEL, num_top_classes=5)
-        live_hist = gr.HTML("")
-        live_state = gr.State(None)
-        live_mic.stream(live, [live_mic, live_state, thr2], [live_card, live_label, live_hist, live_state],
-                        stream_every=0.5, time_limit=600)
-        live_mic.start_recording(live_reset, None, [live_state, live_card, live_label, live_hist])
+    gr.Markdown("En iyi sonuç için sessiz bir ortamda normal sesinizle konuşun. Kayıtlı profillerden biriyle eşleşmeyen sesler "
+                "**“Tanınmayan kişi”** olarak gösterilir.", elem_classes="hint")
+
 
 
 if __name__ == "__main__":

@@ -1,0 +1,255 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[turkish,shorthands=off]{babel}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{array}
+
+\renewcommand{\IEEEkeywordsname}{Anahtar Kelimeler}
+
+\begin{document}
+
+\title{Konuşmacı Tanıma ile ``Kim Konuşuyor?'' Tespiti}
+
+\author{\IEEEauthorblockN{İbrahim Çobanköse (220401043), Enes Türkmenoğlu (220401078),\\
+Barış Ercan (220401051), Kani Can Köseoğlu (220401064)}
+\IEEEauthorblockA{Bilgisayar Mühendisliği Bölümü, İzmir Katip Çelebi Üniversitesi, İzmir, Türkiye}}
+
+\maketitle
+
+\begin{abstract}
+Bu çalışmada, dört kişilik proje ekibinin üyelerini seslerinden tanıyan ve bir konuşma kaydında hangi üyenin ne zaman konuştuğunu gösteren bir sistem geliştirilmiştir. Kayıtlar 16~kHz tek kanala dönüştürülüp 1,5~saniyelik pencerelere bölünmüş, her pencereden, çok sayıda konuşmacının sesiyle önceden eğitilmiş ve ağırlıkları dondurulmuş bir derin konuşmacı gömme ağıyla (transfer öğrenme) 192 boyutlu bir gömme vektörü çıkarılmıştır. Her sınıf (dört üye ve ``konuşma yok'') için eğitim vektörlerinin ortalamasından bir ses profili oluşturulmuş; her pencere kosinüs benzerliği en yüksek profile atanmış, en yüksek benzerlik 0,25'in altında kaldığında ise ``tanınmayan'' olarak işaretlenmiştir. Eğitimde kullanılmayan ikinci kayıt oturumundan alınan 1025 pencerede \%99,61 doğruluk ve 0,9949 makro-F1 elde edilmiştir. Test kayıtlarından oluşturulan 201 saniyelik yapay sohbette zaman bazlı doğruluk \%91,5'tir. Sistem, kayıt ve canlı mikrofon akışıyla çalışan bir web arayüzüyle sunulmuştur.
+\end{abstract}
+
+\begin{IEEEkeywords}
+konuşmacı tanıma, konuşmacı ayrıştırma, derin konuşmacı gömmeleri, ECAPA-TDNN, transfer öğrenme, kosinüs benzerliği
+\end{IEEEkeywords}
+
+% ===================== ADIM 1 =====================
+\section{Giriş}
+
+Konuşmacı tanıma, bir ses kaydından konuşan kişinin kimliğinin belirlenmesidir. Kimliği bilinen bir konuşmacı kümesi içinden konuşanın seçildiği duruma konuşmacı tanımlama (\emph{identification}), iddia edilen bir kimliğin doğrulandığı duruma ise konuşmacı doğrulama (\emph{verification}) denir~\cite{hansen2015}. Bir kayıtta ``kim, ne zaman konuştu?'' sorusunun yanıtlanması ise konuşmacı ayrıştırma (\emph{diarization}) olarak bilinir ve kaydın konuşmacılara göre zaman bölütlerine ayrılmasını gerektirir~\cite{anguera2012,park2022}.
+
+Bu projenin amacı, ekibin dört üyesini seslerinden tanımak ve bir konuşma kaydı için zamana göre konuşmacı çizelgesi üretmektir. Problem, dört üye ve ``konuşma yok'' olmak üzere beş sınıflı, kapalı kümeli bir tanımlama problemi olarak ele alınmış; ekip dışından gelen sesler için bir ``tanınmayan'' kararı eklenmiştir. Ekip tarafından toplanan eğitim verisi, kişi başına 2,4--4,4 dakikalık tek bir kayıt oturumuyla sınırlıdır. Bu miktar, bir konuşmacı modelini sıfırdan eğitmek için yetersizdir. Bu nedenle transfer öğrenme yaklaşımıyla, çok sayıda konuşmacıyla önceden eğitilmiş hazır bir derin sinir ağı~\cite{ravanelli2021} öznitelik çıkarıcı olarak kullanılmış, her üye için bu modelin ürettiği vektörlerden bir ses profili oluşturulmuştur.
+
+Çalışmanın kapsamı şunlardır: (i)~oturum bazlı bölünmüş, ekip tarafından toplanan bir veri seti; (ii)~önceden eğitilmiş model ve profil eşleştirmesine dayanan bir tanıma ve zaman çizelgesi çıkarma yöntemi; (iii)~eğitimde kullanılmayan kayıt oturumu ve yapay bir sohbet üzerinde değerlendirme; (iv)~kayıt ve canlı mikrofon akışıyla çalışan bir web arayüzü.
+
+% ===================== ADIM 2 =====================
+\section{İlgili Çalışmalar}
+
+\subsection{Konuşmacı Temsilleri}\label{sec:temsil}
+Klasik konuşmacı tanıma sistemlerinde her konuşmacı, çok sayıda konuşmacının verisiyle eğitilmiş genel bir arka plan modelinden MAP uyarlamasıyla türetilen bir Gauss karışım modeliyle temsil edilmiştir~\cite{reynolds2000}. i-vector yaklaşımı, her kaydı düşük boyutlu ``toplam değişkenlik'' uzayında sabit boyutlu tek bir vektörle ifade etmiş ve bu vektörlerin kosinüs uzaklığıyla doğrudan karşılaştırılabileceğini göstermiştir~\cite{dehak2011}. Vektörlerin uzunluk normalizasyonunun (birim uzunluğa ölçeklenmesinin) tanıma başarımını artırdığı da gösterilmiştir~\cite{garcia2011}.
+
+Derin öğrenmeyle birlikte konuşmacı temsilleri sinir ağlarından elde edilmeye başlanmıştır. d-vector yaklaşımında konuşmacıları sınıflandırmak üzere eğitilen bir ağın son gizli katman çıktılarının ortalaması konuşmacı temsili olarak kullanılmıştır~\cite{variani2014}. x-vector yaklaşımı, zaman gecikmeli bir sinir ağı (TDNN) ve istatistik havuzlama katmanıyla farklı uzunluktaki kayıtları sabit boyutlu gömmelere dönüştürmüş; eğitim verisinin gürültü ve yankıyla artırılmasının başarımı belirgin biçimde iyileştirdiğini göstermiştir~\cite{snyder2018}. GE2E kaybı, eğitim sırasında her gömmenin konuşmacı merkezlerine (ortalama gömmelere) kosinüs benzerliğini doğrudan optimize etmiştir~\cite{wan2018}. ECAPA-TDNN, TDNN mimarisine kanal dikkati, çok katmanlı öznitelik birleştirme ve dikkat tabanlı istatistik havuzlama ekleyerek konuşmacı doğrulamada daha düşük hata oranlarına ulaşmıştır~\cite{desplanques2020}. Bu modellerin eğitiminde YouTube videolarından derlenen ve sırasıyla 1251 ve 6000'den fazla konuşmacı içeren VoxCeleb1~\cite{nagrani2017} ve VoxCeleb2~\cite{chung2018} veri setleri yaygın olarak kullanılmaktadır. Bu çalışmada kullanılan model, SpeechBrain araç takımı~\cite{ravanelli2021} üzerinden sunulan ve VoxCeleb1 ile VoxCeleb2 eğitim verileriyle eğitilmiş ECAPA-TDNN modelidir~\cite{sbmodel}.
+
+\subsection{Konuşmacı Ayrıştırma}
+Klasik ayrıştırma sistemleri kaydı konuşma bölütlerine ayırıp bu bölütleri konuşmacılara göre kümelemiştir~\cite{anguera2012}. Sonraki çalışmalarda kısa pencerelerden çıkarılan d-vector gömmeleri spektral kümelemeyle gruplanarak ayrıştırma yapılmıştır~\cite{wang2018}. Derin öğrenme tabanlı yöntemler ve uçtan uca yaklaşımlar~\cite{park2022} çalışmasında ayrıntılı olarak incelenmiştir. Bu yöntemler kayıtta kimlerin konuştuğunu önceden bilmez. Bu projede ise konuşmacılar önceden bilindiği için kümeleme yerine her pencere, kayıtlı konuşmacı profilleriyle karşılaştırılmıştır.
+
+\subsection{Prototip Tabanlı Sınıflandırma}
+Prototip ağlarında her sınıf, o sınıfa ait örneklerin gömme uzayındaki ortalamasıyla (prototip) temsil edilir ve yeni bir örnek en yakın prototipin sınıfına atanır; bu yaklaşım sınıf başına az örnek bulunan durumlar için önerilmiştir~\cite{snell2017}. Bu çalışmadaki ses profilleri de aynı fikre dayanır: Profil, bir kişinin eğitim gömmelerinin ortalamasıdır. Prototip ağlarından farklı olarak gömme ağı yeniden eğitilmemiş, yakınlık ölçüsü olarak kosinüs benzerliği kullanılmıştır.
+
+% ===================== ADIM 3 =====================
+\section{Veri Seti}
+
+\subsection{Kayıtlar}
+Veri seti, üyelerin onayıyla ekip tarafından toplanmıştır. Her üye kendi telefonunun yerleşik mikrofonuyla üç kayıt yapmıştır: 1.~oturum, 2.~oturum ve yaklaşık 1~dakikalık sessizlik (oda sesi). Kayıt talimatında telefonun masaya, ağızdan yaklaşık 30~cm uzağa konması, kaydın sessiz bir odada yapılması ve 2.~oturumun 1.~oturumdan en az birkaç saat sonra, mümkünse başka bir odada kaydedilmesi istenmiştir. 1.~oturumda tüm üyeler aynı metni, 2.~oturumda ise başka bir ortak metni okumuş, ardından serbest konuşmuştur. Böylece sınıflar arasında okunan içerik aynı tutulmuş, test kümesindeki metin eğitimde hiç kullanılmamıştır. Telefonlar kayıtları farklı ayarlarla (AAC, 44,1--48~kHz, tek veya çift kanal) kaydetmiştir. Kayıt süreleri Tablo~\ref{tab:veri}'de verilmiştir.
+
+\begin{table}[!t]
+\centering
+\caption{Kayıt Süreleri ve Pencere Sayıları}
+\label{tab:veri}
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Süre (dk)} & \multicolumn{3}{c}{Pencere sayısı} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+Sınıf & 1. oturum & 2. oturum & Eğitim & Doğrulama & Test \\
+\midrule
+İbrahim     & 4,37 & 4,00 & 280 & 51 & 284 \\
+Enes        & 2,53 & 2,92 & 160 & 27 & 218 \\
+Barış       & 2,37 & 2,06 & 159 & 27 & 161 \\
+Kani Can    & 3,82 & 3,94 & 206 & 31 & 272 \\
+Konuşma yok & \multicolumn{2}{c}{4,03$^{\mathrm{a}}$} & 187 & 28 & 90 \\
+\midrule
+Toplam      &      &      & 992 & 164 & 1025 \\
+\bottomrule
+\end{tabular}\\[2pt]
+\parbox{\columnwidth}{\scriptsize Süreler, kayıtların başından ve sonundan 0,5~sn atıldıktan sonraki sürelerdir. $^{\mathrm{a}}$Dört üyenin sessizlik kayıtlarının toplamı (1,01; 1,04; 0,99; 0,99~dk).}
+\end{table}
+
+\subsection{Veri Bölme}
+Aynı kayıttan gelen pencerelerin hem eğitim hem test kümesine düşmesini önlemek için bölme kayıt oturumu bazında yapılmıştır. Her üyenin 1.~oturum kaydının ilk \%85'i eğitim, son \%15'i doğrulama kümesine; 2.~oturum kaydının tamamı test kümesine ayrılmıştır. Sessizlik kayıtları zamana göre bölünmüş; ilk \%59,5 eğitim, sonraki \%10,5 doğrulama, son \%30 test kümesine ayrılmıştır. Bölüm~\ref{sec:yontem}'te anlatılan pencereleme ve sessiz pencere elemesinden sonraki pencere sayıları Tablo~\ref{tab:veri}'de verilmiştir.
+
+\subsection{Yapay Sohbet}
+Ekip ortak bir sohbet kaydı yapamadığından, test verisinden yapay bir sohbet oluşturulmuştur. Altı tur boyunca her turda dört üye rastgele bir sırayla konuşur. Her konuşma, ilgili üyenin 2.~oturum kaydından rastgele seçilen 4--10~sn'lik bir parçadır; her parçanın ardından \%35 olasılıkla, sessizlik kayıtlarının test kısmından alınan 1,5--3~sn'lik bir sessizlik eklenir. Elde edilen 201,1~sn'lik sohbette her anın gerçek konuşmacısı bilinmektedir. Sohbet yalnızca test verisinden üretildiği için eğitim verisiyle örtüşmez.
+
+% ===================== ADIM 4 =====================
+\section{Yöntem}\label{sec:yontem}
+
+Sistemin akışı Şekil~\ref{fig:akis}'de verilmiştir.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.84\textwidth]{sekil1_akis.png}
+\caption{Sistem akış şeması.}
+\label{fig:akis}
+\end{figure*}
+
+\subsection{Ön İşleme ve Pencereleme}
+Kayıtlar 16~kHz tek kanala dönüştürülmüş, başlarından ve sonlarından kayıt tuşu sesini atmak için 0,5~sn kırpılmıştır. Konuşma kayıtlarında DC bileşeni kaldırılmış ve ses seviyesi sabit bir RMS değerine (0,05) normalize edilmiştir. Kayıtlar 0,75~sn kaymayla (\%50 örtüşme) 1,5~sn'lik pencerelere bölünmüştür. Konuşma kayıtlarında konuşmacı bilgisi taşımayan sessiz pencereler bir enerji ölçütüyle atılmıştır: Pencere, 25~ms'lik çerçevelerinin en az \%40'ı dosyanın 95.~yüzdelik çerçeve seviyesinin en fazla 30~dB altındaysa tutulur. Sessizlik kayıtlarına bu eleme uygulanmamıştır.
+
+\subsection{Veri Artırma}
+Her üye tek bir telefonla kayıt yaptığı için farklı mikrofonları taklit eden bir veri artırma yalnızca eğitim kümesine uygulanmıştır. Her eğitim penceresinin bir kopyası oluşturulmuş; kopyaya eşit olasılıkla alçak geçiren (4.~derece Butterworth, kesim 2,5--6~kHz), yüksek geçiren (2.~derece Butterworth, kesim 150--400~Hz) filtre uygulanmış ya da filtre uygulanmamıştır. Ardından 10--30~dB sinyal-gürültü oranında beyaz gürültü eklenmiş ve kazanç 0,5--1,5 aralığında rastgele değiştirilmiştir. Böylece eğitim penceresi sayısı 992'den 1984'e çıkmıştır.
+
+\subsection{Derin Konuşmacı Gömme Ağı}
+Gömmeler, önceden eğitilmiş bir ECAPA-TDNN ağıyla~\cite{desplanques2020,sbmodel} elde edilmiştir. Ağın girdisi, 25~ms pencere ve 10~ms kaymayla hesaplanan 80 kanallı mel filtre bankası öznitelikleridir. Ağ, zaman ekseninde genişletilmiş (\emph{dilated}) bir boyutlu evrişimlerden oluşan TDNN katmanları ile kanal dikkati (\emph{squeeze-excitation}) içeren artık bloklardan oluşur. Blokların çıktıları birleştirilerek dikkat tabanlı istatistik havuzlama katmanına verilir~\cite{desplanques2020}. Bu katman, değişken uzunluktaki $\mathbf{h}_1,\dots,\mathbf{h}_T$ çerçeve temsillerini, her $c$ kanalı için öğrenilen $\alpha_{t,c}$ dikkat ağırlıklarıyla sabit boyutlu bir ortalama ve standart sapma vektörüne indirger:
+\begin{equation}
+\mu_c=\sum_{t=1}^{T}\alpha_{t,c}\,h_{t,c},\qquad
+\sigma_c=\sqrt{\sum_{t=1}^{T}\alpha_{t,c}\,h_{t,c}^{2}-\mu_c^{2}}.
+\end{equation}
+Bu vektörden tam bağlantılı bir katmanla 192 boyutlu gömme üretilir. Ağın gömme bölümünde yaklaşık 20,8 milyon parametre bulunmaktadır. Ağ, VoxCeleb1 ve VoxCeleb2 eğitim verileri üzerinde 7205 çıkışlı bir sınıflandırma katmanıyla, toplamsal marjinli softmax kaybı kullanılarak konuşmacı sınıflandırması için eğitilmiş ve VoxCeleb1 test kümesinin temizlenmiş sürümünde \%0,80 eşit hata oranına (EER) ulaşmıştır~\cite{sbmodel}. Eğitimden sonra sınıflandırma katmanı kullanılmaz; gömme katmanı, eğitimde görülmemiş konuşmacıların gömmelerini çıkarmak için kullanılabilir.
+
+Bu çalışmada ağ, transfer öğrenme yaklaşımıyla sabit bir öznitelik çıkarıcı olarak kullanılmıştır: Ağırlıklar dondurulmuş ve ince ayar yapılmamıştır. Kişi başına birkaç dakikalık veriyle yaklaşık 20,8 milyon parametrenin güncellenmesi aşırı öğrenme riski taşıdığı için bu yol seçilmiştir. Uygulamada PyTorch~\cite{paszke2019} ve SpeechBrain~\cite{ravanelli2021} kullanılmıştır.
+
+\subsection{Profil Eşleştirme}
+$c$ sınıfının eğitim gömmeleri $\mathbf{e}_1,\dots,\mathbf{e}_{N_c}$ (orijinal ve artırılmış) olmak üzere ses profili, birim uzunluğa normalize edilmiş gömmelerin ortalamasının yeniden normalize edilmesiyle elde edilir:
+\begin{equation}
+\mathbf{p}_c=\frac{\mathbf{m}_c}{\lVert\mathbf{m}_c\rVert},\qquad
+\mathbf{m}_c=\frac{1}{N_c}\sum_{i=1}^{N_c}\frac{\mathbf{e}_i}{\lVert\mathbf{e}_i\rVert}.
+\end{equation}
+Yeni bir pencerenin gömmesi $\mathbf{e}$ için her profile kosinüs benzerliği $s_c=\mathbf{e}^{\top}\mathbf{p}_c/\lVert\mathbf{e}\rVert$ hesaplanır ve pencere $\hat{c}=\arg\max_c s_c$ sınıfına atanır. En yüksek benzerlik $\tau=0{,}25$ eşiğinin altındaysa pencere ``tanınmayan'' olarak işaretlenir. Eşik, test pencerelerinin kendi profillerine ve ekipteki diğer kişilerin profillerine benzerlik dağılımları incelenerek seçilmiştir (Bölüm~\ref{sec:sonuclar}).
+
+Projenin ilk sürümünde gömmeler üzerinde, PyTorch ile 128 nöronlu tek gizli katmanlı bir MLP sınıflandırıcı (dropout 0,3, sınıf ağırlıklı çapraz entropi kaybı, Adam optimizasyonu, erken durdurma) eğitilmiştir. Ancak her üye tek bir telefonla kayıt yaptığı için eğitilen bir sınıflandırıcının kişileri ayırırken telefonların ses karakterini de öğrenme riski bulunmaktadır. Bu nedenle eğitilen parametre içermeyen ve yalnızca gömme uzayındaki yakınlığa dayanan profil eşleştirme tercih edilmiştir.
+
+\subsection{Sohbet Çıkarımı}
+Sohbet kaydı 1,5~sn'lik pencerelerle 0,5~sn adımla taranır ve her pencere en yakın profile atanır. Ani etiket değişimlerini bastırmak için etiket dizisine 5 pencerelik medyan filtre uygulanır. En yüksek benzerliği $\tau$'nun altında kalan pencereler ``belirsiz'' olarak işaretlenir. Her pencerenin etiketi pencerenin orta noktasına atanarak 0,5~sn çözünürlüklü bir konuşmacı zaman çizelgesi elde edilir; kişi başı konuşma süresi, o kişiye atanan pencere sayısının 0,5~sn ile çarpımıdır.
+
+\subsection{Web Arayüzü}
+Sistem, Gradio~\cite{abid2019} ile hazırlanan iki sekmeli bir web arayüzüyle sunulmuştur. ``Kaydet ve Tanı'' sekmesinde mikrofonla kaydedilen ya da yüklenen bir ses dosyası pencerelere bölünür; konuşma içeren pencerelerin ortalama gömmesiyle kaydın konuşmacısı, profillere benzerlikler ve 0,5~sn çözünürlüklü zaman çizelgesi gösterilir. Kayıtta birden fazla kişi konuşmuşsa kişi sayısı ve kişi başı süre de verilir; eşik bir kaydırıcıyla değiştirilebilir. ``Canlı'' sekmesinde mikrofon akışından her 0,5~sn'de son 1,5~sn için gömme çıkarılır, karar son üç benzerlik vektörünün ortalamasıyla verilir ve son 30~sn renkli bir şerit olarak gösterilir. Eğitim verisi bu işlemlerden geçmediği için tarayıcının gürültü bastırma, yankı engelleme ve otomatik kazanç kontrolü kapatılmıştır.
+
+% ===================== ADIM 5 =====================
+\section{Deneyler ve Sonuçlar}\label{sec:sonuclar}
+
+Pencere düzeyindeki sonuçlar için doğruluk (accuracy), sınıf bazında kesinlik (precision), duyarlılık (recall), F1 ve sınıfların F1 ortalaması olan makro-F1 kullanılmış; ölçütler scikit-learn~\cite{pedregosa2011} ile hesaplanmıştır. Sohbette ise etiketi gerçek konuşmacıyla aynı olan pencerelerin oranı (zaman bazlı doğruluk) raporlanmıştır. Tüm deneyler sabit rastgelelik tohumuyla (42) bir kez çalıştırılmıştır.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.6\columnwidth]{sekil2_confusion.png}
+\caption{Test kümesinde karışıklık matrisi (satırlar gerçek, sütunlar tahmin edilen sınıf).}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.9\columnwidth]{sekil3_benzerlik.png}
+\caption{Test konuşma pencerelerinin kendi profillerine ve ekipteki başka bir kişinin profiline kosinüs benzerliği. Kesikli çizgi eşiği gösterir.}
+\label{fig:benzerlik}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{sekil4_sohbet.png}
+\caption{Yapay sohbette gerçek (üstte) ve tahmin edilen (altta) konuşmacı zaman çizelgesi.}
+\label{fig:sohbet}
+\end{figure*}
+
+\subsection{Telefon Kayıtlarında Tanıma}
+Doğrulama kümesindeki 164 pencerenin tamamı doğru sınıflandırılmıştır. Eğitimde kullanılmayan 2.~oturumdan alınan 1025 test penceresinde doğruluk \%99,61, makro-F1 0,9949'dur. Sınıf bazında sonuçlar Tablo~\ref{tab:sinif}'de, karışıklık matrisi Şekil~\ref{fig:cm}'de verilmiştir. Toplam dört hata vardır: Enes'e ait iki pencere İbrahim'e, Barış'a ait iki pencere ``konuşma yok'' sınıfına atanmıştır. Bu sonuçlarda eşik kullanılmamış, her pencere en yakın profile atanmıştır.
+
+\begin{table}[!t]
+\centering
+\caption{Test Kümesinde Sınıf Bazında Sonuçlar}
+\label{tab:sinif}
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Sınıf & Kesinlik & Duyarlılık & F1 & Pencere \\
+\midrule
+İbrahim     & 0,993 & 1,000 & 0,996 & 284 \\
+Enes        & 1,000 & 0,991 & 0,995 & 218 \\
+Barış       & 1,000 & 0,988 & 0,994 & 161 \\
+Kani Can    & 1,000 & 1,000 & 1,000 & 272 \\
+Konuşma yok & 0,978 & 1,000 & 0,989 & 90 \\
+\midrule
+Makro ortalama & 0,994 & 0,996 & 0,995 & 1025 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Benzerlik Dağılımı ve Eşik}
+Şekil~\ref{fig:benzerlik}'te test konuşma pencerelerinin kendi profillerine ve ekipteki diğer üç kişinin profillerine benzerlikleri gösterilmiştir. Kendi profiline benzerliğin medyanı 0,63, 5.~yüzdeliği 0,455; başka bir üyenin profiline benzerliğin medyanı 0,21, 99.~yüzdeliği 0,525'tir. İki dağılım kısmen örtüşse de bir pencere için en yüksek benzerlik çoğunlukla kendi profilinden gelmektedir. Eşik ($\tau=0{,}25$), ekip üyelerinin pencerelerinin çok az bir kısmı eşiğin altında kalacak şekilde düşük seçilmiştir; amacı ekip üyelerini birbirinden ayırmak değil, profillerin hiçbirine benzemeyen sesleri işaretlemektir. SpeechBrain ile dağıtılan, ekip dışından iki örnek kaydın en yakın profile benzerliği 0,2'nin altında kalmış ve ikisi de ``tanınmayan'' olarak işaretlenmiştir.
+
+\subsection{Yapay Sohbet}
+201,1~sn'lik yapay sohbette gerçek ve tahmin edilen konuşmacı çizelgeleri Şekil~\ref{fig:sohbet}'te verilmiştir. Zaman bazlı doğruluk, ``belirsiz'' pencereler yanlış sayıldığında \%91,5'tir. Pencerelerin \%0,5'i belirsiz olarak işaretlenmiş, karar verilen pencerelerde doğruluk \%92,0 olmuştur. Medyan filtre uygulanmadığında doğruluk \%91,0'dır. Hatalar büyük ölçüde konuşmacı geçişlerinde ve kısa sessizliklerde toplanmaktadır: 1,5~sn'lik pencere kısa sessizlikleri komşu konuşmaya kattığı için kişi başı konuşma süreleri gerçeğinden biraz uzun tahmin edilmiştir (Tablo~\ref{tab:sure}).
+
+\begin{table}[!t]
+\centering
+\caption{Yapay Sohbette Kişi Başı Konuşma Süresi (sn)}
+\label{tab:sure}
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & İbrahim & Enes & Barış & Kani Can \\
+\midrule
+Gerçek & 38,5 & 50,0 & 46,0 & 43,5 \\
+Tahmin & 39,0 & 52,0 & 48,0 & 47,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Arayüz Testi}
+Arayüzün ``Kaydet ve Tanı'' sekmesindeki işlem akışı, telefon kayıtlarından kesilen 8~sn'lik 28 klip (dört üyeden dörder, dört sessizlik kaydından üçer) ile denenmiş ve kliplerin tamamı doğru tanınmıştır. Yukarıda anılan iki ekip dışı kayıt arayüzde de ``tanınmayan'' olarak işaretlenmiştir.
+
+% ===================== ADIM 6 =====================
+\section{Tartışma ve Kısıtlar}
+
+Sonuçlar, kişi başına birkaç dakikalık konuşmanın, çok sayıda konuşmacıyla önceden eğitilmiş bir modelin gömmeleri üzerinde dört kişiyi ayırt etmeye yettiğini göstermektedir. Profil eşleştirme eğitilen parametre içermediği için küçük veri setinde aşırı öğrenme riski taşımaz ve yeni bir kişi, kayıtlarının ortalaması alınarak sisteme eklenebilir. Bununla birlikte sonuçlar aşağıdaki kısıtlarla birlikte yorumlanmalıdır.
+
+\textit{Proposal'dan sapmalar:} Proje, proposal'da planlanan veri toplama sürecinin bir kısmı gerçekleştirilemediği için Tablo~\ref{tab:sapma}'teki değişikliklerle tamamlanmıştır. Üyelerin birden fazla cihazla kayıt yapma imkânı olmamış, ortak sohbet kaydı için ise ekip bir araya gelememiştir.
+
+\begin{table}[!t]
+\centering
+\caption{Proposal'dan Sapmalar}
+\label{tab:sapma}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.19\columnwidth}>{\raggedright\arraybackslash}p{0.33\columnwidth}>{\raggedright\arraybackslash}p{0.38\columnwidth}@{}}
+\toprule
+Konu & Proposal & Gerçekleşen \\
+\midrule
+Veri miktarı & Kişi başı 10--15 dk & Kişi başı 4,4--8,4 dk konuşma \\
+Kayıt cihazı & Her kişi en az 2 cihaz & Her kişi yalnızca kendi telefonu \\
+Sohbet kaydı & Ayrı günde, 3--5 dk ortak sohbet & Test kayıtlarından 201~sn yapay sohbet \\
+Cihaz deneyi & Bir cihazla eğitim, başka cihazla test & Yapılamadı \\
+Sınıflandırıcı & Gömmeler üzerinde MLP & Profil eşleştirme \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Kişi ile cihazın örtüşmesi:} Her üye tek bir telefonla kayıt yaptığı için telefon testinde her sınıf aynı zamanda tek bir cihaza karşılık gelmektedir. Bu nedenle \%99,61'lik doğruluk, sistemin farklı cihazlardaki başarımı için iyimser bir tahmindir; farklı cihazlardaki başarım bu çalışmada ölçülmemiştir.
+
+\textit{Yapay sohbet:} Yapay sohbet, gerçek bir sohbetteki üst üste konuşmayı, söz kesmeyi, ortak oda akustiğini ve doğal sıra alma düzenini içermemektedir. Bu nedenle \%91,5'lik zaman bazlı doğruluk, gerçek bir sohbet kaydı için iyimser olabilir. Üst üste konuşma proposal'da da kapsam dışı bırakılmış ve modellenmemiştir.
+
+\textit{Eşik ve tanınmayan kişiler:} Eşik test kümesinin benzerlik dağılımına bakılarak seçilmiştir. Bu durum Bölüm~\ref{sec:sonuclar}-A'daki sonuçları etkilemez, ancak sohbetteki ``belirsiz'' kararları ve arayüzdeki ``tanınmayan'' kararı için ayrı bir veriyle doğrulanmamıştır. Ekip dışı konuşmacı tespiti yalnızca iki kayıtla denenmiştir.
+
+\textit{Kısa konuşmalar ve tekrar:} 1,5~sn'den kısa konuşmalar ve konuşmacı geçişleri tek bir pencereye sığmadığı için hataya açıktır. Deneyler tek bir rastgelelik tohumuyla bir kez çalıştırıldığından sonuçların değişkenliği ölçülmemiştir.
+
+% ===================== ADIM 6 (devam) =====================
+\section{Sonuç}
+
+Bu çalışmada dört kişilik bir ekibin üyelerini seslerinden tanıyan ve bir konuşma kaydında kimin ne zaman konuştuğunu gösteren bir sistem geliştirilmiştir. Önceden eğitilmiş bir konuşmacı modelinin gömmeleri ve sınıf başına ortalama profillerle yapılan eşleştirme, eğitimde kullanılmayan oturumda \%99,61 doğruluğa, yapay sohbette \%91,5 zaman bazlı doğruluğa ulaşmıştır. Her üyenin tek bir cihazla kayıt yapması nedeniyle sistemin farklı cihazlardaki başarımı ölçülememiştir.
+
+Gelecek çalışmalarda her üyeden birden fazla cihazla kayıt alınması, gerçek bir ortak sohbetin kaydedilip elle etiketlenmesi ve proposal'da planlanan çapraz cihaz deneyinin yapılması hedeflenmektedir. Ayrıca daha kısa pencereler ya da konuşmacı geçiş noktası tespitiyle zaman çizelgesi sınırlarının keskinleştirilmesi, üst üste konuşmanın tespit edilmesi, farklı cihazlarla toplanacak daha fazla veriyle gömme ağının son katmanlarında ince ayar yapılması ve eşiğin daha fazla ekip dışı sesle ayrı bir veri üzerinde belirlenmesi planlanmaktadır.
+
+% ===================== ADIM 7 =====================
+\section*{Yapay Zekâ Kullanım Beyanı}
+
+Bu projede Anthropic firmasının yapay zekâ asistanı Claude, Claude Code ortamında kullanılmıştır. Claude; veri işleme, deney ve değerlendirme kodunun (Jupyter not defteri ve deney betikleri) ve web arayüzünün yazılmasında, şekillerin ve akış şemasının hazırlanmasında, proposal ile kayıt talimatı belgelerinin hazırlanmasında, kaynakların aranıp künyelerinin doğrulanmasında ve bu raporun metninin taslak olarak yazılmasında kullanılmıştır. Proje konusunun ve yöntemle ilgili kararların belirlenmesi, ses kayıtlarının toplanması ve arayüzün gerçek mikrofonla denenmesi ekip tarafından yapılmıştır. Raporda verilen tüm sayısal sonuçlar, çalıştırılan kodun çıktılarından alınmıştır. Yapay zekâ ile üretilen içerik ekip tarafından incelenmiş olup raporun içeriğinden yazarlar sorumludur.
+
+\bibliographystyle{IEEEtran}
+\bibliography{kaynaklar}
+
+\end{document}

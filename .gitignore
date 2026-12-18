@@ -1,0 +1,23 @@
+# Ses kayitlari (veri) - repoya eklenmez
+ses_kayitlari/
+ses_kayitlari_laptop/
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.mpeg
+*.flac
+*.ogg
+
+# Indirilen hazir model agirliklari (SpeechBrain otomatik indirir)
+pretrained_models/
+*.ckpt
+
+# Ortam / gecici dosyalar
+.venv/
+venv/
+__pycache__/
+.ipynb_checkpoints/
+.gradio/
+node_modules/
+*.log
